@@ -52,7 +52,7 @@ void FPPostDarwin(const char *name) {
                                          NULL, NULL, true);
 }
 
-static void FPWriteDiagnostic(NSString *key, NSString *value) {
+void FPWriteDiag(NSString *key, NSString *value) {
     if (value.length == 0) {
         return;
     }
@@ -123,8 +123,8 @@ BOOL FPHandleNotificationRequest(id request) {
             diagLast = [diagLast stringByAppendingFormat:@" · %@", message];
         }
     }
-    FPWriteDiagnostic(@"diagLast", diagLast);
-    FPWriteDiagnostic(@"diagHook", @"SBNotificationBannerDestination.postNotificationRequest:");
+    FPWriteDiag(@"diagLast", diagLast);
+    FPWriteDiag(@"diagHook", @"SBNotificationBannerDestination.postNotificationRequest:");
 
     [[FPPillManager shared] addNotificationForBundle:bundleID icon:icon title:title action:action];
 
@@ -165,6 +165,14 @@ static void FPClearCallback(CFNotificationCenterRef center,
 }
 
 void FPSetupCore(void) {
+    // 启动标记：面板「诊断信息」靠它判断 dylib 到底有没有进 SpringBoard
+    Class destination = NSClassFromString(@"SBNotificationBannerDestination");
+    BOOL hasEntry = destination && [destination instancesRespondToSelector:NSSelectorFromString(@"postNotificationRequest:")];
+    FPWriteDiag(@"diagBoot", [NSString stringWithFormat:@"v%@ · iOS %@ · 入口=%@",
+                              FP_VERSION,
+                              [[UIDevice currentDevice] systemVersion],
+                              hasEntry ? @"YES" : @"NO"]);
+
     CFNotificationCenterRef center = CFNotificationCenterGetDarwinNotifyCenter();
     CFNotificationCenterAddObserver(center, NULL, FPSettingsChangedCallback,
                                     CFSTR(FP_NOTIFY_SETTINGS), NULL,

@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 
 #define FP_DOMAIN @"com.gusing.floatpill"
+#define FP_VERSION @"0.3.0"
 
 // 面板改设置后广播（Darwin notify）
 #define FP_NOTIFY_SETTINGS "com.gusing.floatpill/settings"
@@ -16,6 +17,9 @@ BOOL FPBool(NSString *key, BOOL fallback);
 double FPDouble(NSString *key, double fallback);
 BOOL FPIsAppEnabled(NSString *bundleID);
 void FPPostDarwin(const char *name);
+
+// 面板「诊断信息」用的落盘字段（内容没变不写盘）
+void FPWriteDiag(NSString *key, NSString *value);
 
 // 返回 YES 表示「这条通知已用胶囊接管，是否吞掉系统横幅由调用方决定」
 BOOL FPHandleNotificationRequest(id request);

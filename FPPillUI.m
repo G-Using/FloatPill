@@ -321,6 +321,10 @@ static UIImage *FPIconForBundle(NSString *bundleID) {
 
     _window = window;
     _container = container;
+
+    FPWriteDiag(@"diagWindow", [NSString stringWithFormat:@"%@ · %.0f×%.0f",
+                                scene ? @"scene" : @"noScene",
+                                window.frame.size.width, window.frame.size.height]);
 }
 
 - (void)_orientationChanged:(NSNotification *)notification {
@@ -440,6 +444,7 @@ static UIImage *FPIconForBundle(NSString *bundleID) {
     _window.hidden = NO;
     [self layoutPillsAnimated:YES];
     [self scheduleAutoHideForBundle:bundleID];
+    FPWriteDiag(@"diagPills", [NSString stringWithFormat:@"%lu", (unsigned long)_pills.count]);
 
     for (FPPillView *pill in _pills) {
         if (pill.alpha < 1.0) {

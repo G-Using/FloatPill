@@ -1,6 +1,6 @@
 // FPRootListController.m —— 设置面板
-// 主页：总开关 / 应用入口 / 外观 / 操作
-// 分页 FPAppListController：枚举「已安装的 App」逐个开关（带图标）
+// 主页：由 Root.plist 驱动（保证任何情况下都有内容），再加「选择应用」按钮
+// 分页 FPAppListController：按已安装 App 逐个生成开关行（AppSwitch.plist 模板 + setName:）
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 
@@ -9,17 +9,11 @@
 #define FP_NOTIFY_TEST "com.gusing.floatpill/test"
 #define FP_NOTIFY_CLEAR "com.gusing.floatpill/clear"
 
-#pragma mark - Preferences 私有类（不引头文件，手写最小声明）
-
-// PSCellType，取值顺序与 Preferences.framework 一致
-static const NSInteger FPCellGroup  = 0;
-static const NSInteger FPCellLink   = 1;
-static const NSInteger FPCellSlider = 5;
-static const NSInteger FPCellSwitch = 6;
-static const NSInteger FPCellButton = 13;
+#pragma mark - Preferences 私有类（手写最小声明）
 
 @interface PSListController : UIViewController
 - (NSArray *)specifiers;
+- (NSArray *)loadSpecifiersFromPlistName:(NSString *)name target:(id)target;
 - (void)reloadSpecifier:(id)specifier;
 @end
 
@@ -31,13 +25,13 @@ static const NSInteger FPCellButton = 13;
                                  detail:(Class)detail
                                    cell:(NSInteger)cell
                                    edit:(Class)edit;
++ (instancetype)groupSpecifierWithName:(NSString *)name;
 - (void)setProperty:(id)value forKey:(NSString *)key;
 - (id)propertyForKey:(NSString *)key;
 - (void)setName:(NSString *)name;
 - (NSString *)name;
 @end
 
-// UIKit 私有接口：直接取 App 图标（Home Screen 那套图标）
 @interface UIImage (FPAppIcon)
 + (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)bundleIdentifier
                                                format:(NSInteger)format
@@ -118,7 +112,6 @@ static NSArray *fp_fallbackApps(void) {
     ];
 }
 
-// 只枚举用户自己装的 App（系统 App 没有胶囊需求），结果缓存一次
 static NSArray *fp_appList(void) {
     static NSArray *cached = nil;
     static dispatch_once_t onceToken;
@@ -180,6 +173,10 @@ static NSUInteger fp_enabledAppCount(void) {
     return count;
 }
 
+static NSString *fp_appLinkTitle(NSUInteger count) {
+    return [NSString stringWithFormat:@"选择应用…（已开启 %lu 个）", (unsigned long)count];
+}
+
 static UIImage *fp_appIcon(NSString *bundleID) {
     static BOOL checked = NO;
     static BOOL hasUIKitIcon = NO;
@@ -210,7 +207,6 @@ static UIImage *fp_appIcon(NSString *bundleID) {
     return nil;
 }
 
-// 优先让 Preferences 自己按 bundle id 装图标，失败就用自己取的图
 static void fp_applyIcon(PSSpecifier *specifier, NSString *bundleID) {
     @try {
         SEL setup = NSSelectorFromString(@"setupIconImageWithBundle:");
@@ -228,27 +224,33 @@ static void fp_applyIcon(PSSpecifier *specifier, NSString *bundleID) {
     }
 }
 
-#pragma mark - specifier 构造
-
-static PSSpecifier *FPGroupSpecifier(NSString *label, NSString *footer) {
-    PSSpecifier *specifier = [PSSpecifier preferenceSpecifierNamed:label
-                                                            target:nil
-                                                               set:NULL
-                                                               get:NULL
-                                                            detail:NULL
-                                                              cell:FPCellGroup
-                                                              edit:NULL];
-    if (label.length > 0) {
-        [specifier setProperty:label forKey:@"label"];
+// 兜底提示行：面板出问题时至少能看见原因，而不是白屏
+static PSSpecifier *FPNoticeSpecifier(NSString *text) {
+    PSSpecifier *specifier = nil;
+    @try {
+        if ([PSSpecifier respondsToSelector:@selector(groupSpecifierWithName:)]) {
+            specifier = [PSSpecifier groupSpecifierWithName:@""];
+        }
+    } @catch (NSException *exception) {
+        specifier = nil;
     }
-    if (footer.length > 0) {
-        [specifier setProperty:footer forKey:@"footerText"];
+    if (specifier == nil) {
+        @try {
+            specifier = [PSSpecifier preferenceSpecifierNamed:@""
+                                                       target:nil
+                                                          set:NULL
+                                                          get:NULL
+                                                       detail:NULL
+                                                         cell:0
+                                                         edit:NULL];
+        } @catch (NSException *exception) {
+            specifier = nil;
+        }
+    }
+    if (specifier) {
+        [specifier setProperty:text forKey:@"footerText"];
     }
     return specifier;
-}
-
-static NSString *fp_appLinkTitle(NSUInteger count) {
-    return [NSString stringWithFormat:@"选择应用（已开启 %lu 个）", (unsigned long)count];
 }
 
 #pragma mark - 应用选择页
@@ -273,37 +275,57 @@ static NSString *fp_appLinkTitle(NSUInteger count) {
     _fpBuilt = YES;
     _fpSpecifiers = [NSMutableArray array];
 
-    NSArray *apps = fp_appList();
-    // 已开启的排前面，其余按名称拼音序
-    NSArray *sorted = [apps sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *left, NSDictionary *right) {
-        BOOL leftOn = fp_appEnabled(left[@"id"]);
-        BOOL rightOn = fp_appEnabled(right[@"id"]);
-        if (leftOn != rightOn) {
-            return leftOn ? NSOrderedAscending : NSOrderedDescending;
+    @try {
+        NSArray *apps = fp_appList();
+        if (apps.count == 0) {
+            PSSpecifier *notice = FPNoticeSpecifier(@"没枚举到已安装的 App。");
+            if (notice) {
+                [_fpSpecifiers addObject:notice];
+            }
+            return _fpSpecifiers;
         }
-        return [left[@"name"] localizedStandardCompare:right[@"name"]];
-    }];
 
-    NSString *header = [NSString stringWithFormat:@"已安装 %lu 个 App", (unsigned long)sorted.count];
-    [_fpSpecifiers addObject:FPGroupSpecifier(header,
-                                              @"打开开关的 App 来消息时才弹胶囊，关掉就只走系统横幅；改完立即生效。已开启的排在前面。")];
+        // 已开启的排前面，其余按名称拼音序
+        NSArray *sorted = [apps sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *left, NSDictionary *right) {
+            BOOL leftOn = fp_appEnabled(left[@"id"]);
+            BOOL rightOn = fp_appEnabled(right[@"id"]);
+            if (leftOn != rightOn) {
+                return leftOn ? NSOrderedAscending : NSOrderedDescending;
+            }
+            return [left[@"name"] localizedStandardCompare:right[@"name"]];
+        }];
 
-    for (NSDictionary *app in sorted) {
-        NSString *bundleID = app[@"id"];
-        PSSpecifier *specifier = [PSSpecifier preferenceSpecifierNamed:app[@"name"]
-                                                                target:self
-                                                                   set:@selector(fp_setAppSwitchValue:specifier:)
-                                                                   get:@selector(fp_appSwitchValue:)
-                                                                detail:NULL
-                                                                  cell:FPCellSwitch
-                                                                  edit:NULL];
-        [specifier setProperty:bundleID forKey:@"fpBundleID"];
-        [specifier setProperty:FP_DOMAIN forKey:@"defaults"];
-        [specifier setProperty:[@"app_" stringByAppendingString:bundleID] forKey:@"key"];
-        [specifier setProperty:@(fp_appEnabled(bundleID)) forKey:@"default"];
-        [specifier setProperty:@FP_NOTIFY_SETTINGS forKey:@"PostNotification"];
-        fp_applyIcon(specifier, bundleID);
-        [_fpSpecifiers addObject:specifier];
+        for (NSDictionary *app in sorted) {
+            @try {
+                NSArray *template = [self loadSpecifiersFromPlistName:@"AppSwitch" target:self];
+                PSSpecifier *specifier = template.count > 0 ? template.firstObject : nil;
+                if (specifier == nil) {
+                    break;
+                }
+                NSString *bundleID = app[@"id"];
+                // 关键：显示名必须写 name，写 label 属性是无效的
+                [specifier setName:app[@"name"]];
+                [specifier setProperty:bundleID forKey:@"fpBundleID"];
+                [specifier setProperty:(fp_appEnabled(bundleID) ? @YES : @NO) forKey:@"default"];
+                fp_applyIcon(specifier, bundleID);
+                [_fpSpecifiers addObject:specifier];
+            } @catch (NSException *exception) {
+                continue;
+            }
+        }
+
+        if (_fpSpecifiers.count == 0) {
+            PSSpecifier *notice = FPNoticeSpecifier(@"应用列表模板加载失败（AppSwitch.plist 缺失），重装一次 deb 试试。");
+            if (notice) {
+                [_fpSpecifiers addObject:notice];
+            }
+        }
+    } @catch (NSException *exception) {
+        [_fpSpecifiers removeAllObjects];
+        PSSpecifier *notice = FPNoticeSpecifier([NSString stringWithFormat:@"应用列表加载失败：%@", exception.reason ?: exception.name]);
+        if (notice) {
+            [_fpSpecifiers addObject:notice];
+        }
     }
     return _fpSpecifiers;
 }
@@ -342,36 +364,6 @@ static NSString *fp_appLinkTitle(NSUInteger count) {
     self.title = @"悬浮胶囊";
 }
 
-- (PSSpecifier *)fp_switchNamed:(NSString *)name key:(NSString *)key def:(BOOL)def {
-    PSSpecifier *specifier = [PSSpecifier preferenceSpecifierNamed:name
-                                                            target:self
-                                                               set:@selector(fp_setSwitchValue:specifier:)
-                                                               get:@selector(fp_switchValue:)
-                                                            detail:NULL
-                                                              cell:FPCellSwitch
-                                                              edit:NULL];
-    [specifier setProperty:key forKey:@"fpKey"];
-    [specifier setProperty:@(def) forKey:@"fpDefault"];
-    // 双保险：万一自定义 get/set 没被采纳，单元格还能走 Preferences 自带的 defaults 读写
-    [specifier setProperty:FP_DOMAIN forKey:@"defaults"];
-    [specifier setProperty:key forKey:@"key"];
-    [specifier setProperty:@(def) forKey:@"default"];
-    [specifier setProperty:@FP_NOTIFY_SETTINGS forKey:@"PostNotification"];
-    return specifier;
-}
-
-- (PSSpecifier *)fp_buttonNamed:(NSString *)name action:(SEL)action {
-    PSSpecifier *specifier = [PSSpecifier preferenceSpecifierNamed:name
-                                                            target:self
-                                                               set:NULL
-                                                               get:NULL
-                                                            detail:NULL
-                                                              cell:FPCellButton
-                                                              edit:NULL];
-    [specifier setProperty:NSStringFromSelector(action) forKey:@"action"];
-    return specifier;
-}
-
 - (NSArray *)specifiers {
     if (_fpBuilt) {
         return _fpSpecifiers;
@@ -379,50 +371,46 @@ static NSString *fp_appLinkTitle(NSUInteger count) {
     _fpBuilt = YES;
     _fpSpecifiers = [NSMutableArray array];
 
-    [_fpSpecifiers addObject:FPGroupSpecifier(@"通用", nil)];
-    [_fpSpecifiers addObject:[self fp_switchNamed:@"启用" key:@"enabled" def:YES]];
-    [_fpSpecifiers addObject:[self fp_switchNamed:@"保留系统横幅" key:@"keepBanner" def:YES]];
-    [_fpSpecifiers addObject:[self fp_switchNamed:@"显示未读数字" key:@"showCount" def:YES]];
-    [_fpSpecifiers addObject:[self fp_switchNamed:@"点击直达会话" key:@"jumpToChat" def:YES]];
+    @try {
+        NSArray *root = [self loadSpecifiersFromPlistName:@"Root" target:self];
+        if (root.count > 0) {
+            [_fpSpecifiers addObjectsFromArray:root];
+        }
+        [self fp_prepareAppPicker];
+    } @catch (NSException *exception) {
+        [_fpSpecifiers removeAllObjects];
+        PSSpecifier *notice = FPNoticeSpecifier([NSString stringWithFormat:@"面板加载失败：%@", exception.reason ?: exception.name]);
+        if (notice) {
+            [_fpSpecifiers addObject:notice];
+        }
+    }
 
-    _fpAppLinkCount = fp_enabledAppCount();
-    _fpAppLink = [PSSpecifier preferenceSpecifierNamed:fp_appLinkTitle(_fpAppLinkCount)
-                                                target:self
-                                                   set:NULL
-                                                   get:NULL
-                                                detail:[FPAppListController class]
-                                                  cell:FPCellLink
-                                                  edit:NULL];
-    [_fpSpecifiers addObject:FPGroupSpecifier(@"应用", @"点进去从已安装的 App 里挑，只有打开开关的才会弹胶囊。")];
-    [_fpSpecifiers addObject:_fpAppLink];
-
-    [_fpSpecifiers addObject:FPGroupSpecifier(@"外观", nil)];
-    [_fpSpecifiers addObject:[self fp_switchNamed:@"贴在屏幕左侧" key:@"edgeLeft" def:NO]];
-
-    PSSpecifier *slider = [PSSpecifier preferenceSpecifierNamed:@"自动消失（秒，0 为不消失）"
-                                                         target:self
-                                                            set:NULL
-                                                            get:NULL
-                                                         detail:NULL
-                                                           cell:FPCellSlider
-                                                           edit:NULL];
-    [slider setProperty:FP_DOMAIN forKey:@"defaults"];
-    [slider setProperty:@"autoHide" forKey:@"key"];
-    [slider setProperty:@0 forKey:@"min"];
-    [slider setProperty:@30 forKey:@"max"];
-    [slider setProperty:@8 forKey:@"default"];
-    [slider setProperty:@YES forKey:@"showValue"];
-    [slider setProperty:@"com.gusing.floatpill/settings" forKey:@"PostNotification"];
-    [_fpSpecifiers addObject:slider];
-
-    [_fpSpecifiers addObject:FPGroupSpecifier(@"其他", nil)];
-    [_fpSpecifiers addObject:[self fp_buttonNamed:@"发送测试胶囊" action:@selector(fp_sendTestCapsule)]];
-    [_fpSpecifiers addObject:[self fp_buttonNamed:@"清除全部胶囊" action:@selector(fp_clearCapsules)]];
-    [_fpSpecifiers addObject:[self fp_buttonNamed:@"查看诊断信息" action:@selector(fp_showDiagnostics)]];
-
-    [_fpSpecifiers addObject:FPGroupSpecifier(@"",
-                                              @"设置改完立即生效，不需要注销。长按胶囊可手动关闭，拖动后会自动吸附到最近的屏幕边缘。")];
+    if (_fpSpecifiers.count == 0) {
+        PSSpecifier *notice = FPNoticeSpecifier(@"面板资源没装进来（Root.plist 缺失），重装一次 deb 试试。");
+        if (notice) {
+            [_fpSpecifiers addObject:notice];
+        }
+    }
     return _fpSpecifiers;
+}
+
+// 找到「选择应用」按钮，把已开启数量写进它的文案
+- (void)fp_prepareAppPicker {
+    for (PSSpecifier *specifier in _fpSpecifiers) {
+        @try {
+            id action = [specifier propertyForKey:@"action"];
+            if ([action isKindOfClass:[NSString class]] && [action isEqualToString:@"fp_openAppPicker"]) {
+                _fpAppLink = specifier;
+                break;
+            }
+        } @catch (NSException *exception) {
+            continue;
+        }
+    }
+    _fpAppLinkCount = fp_enabledAppCount();
+    if (_fpAppLink) {
+        [_fpAppLink setName:fp_appLinkTitle(_fpAppLinkCount)];
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -430,7 +418,6 @@ static NSString *fp_appLinkTitle(NSUInteger count) {
     if (_fpAppLink == nil) {
         return;
     }
-    // 从选择页返回时刷新「已开启 N 个」
     NSUInteger count = fp_enabledAppCount();
     if (count == _fpAppLinkCount) {
         return;
@@ -443,32 +430,18 @@ static NSString *fp_appLinkTitle(NSUInteger count) {
     }
 }
 
-#pragma mark 开关读写
+#pragma mark 按钮
 
-- (id)fp_switchValue:(PSSpecifier *)specifier {
-    NSString *key = [specifier propertyForKey:@"fpKey"];
-    if (key.length == 0) {
-        return @NO;
-    }
-    NSUserDefaults *defaults = fp_defaults();
-    if ([defaults objectForKey:key] == nil) {
-        return [specifier propertyForKey:@"fpDefault"] ?: @NO;
-    }
-    return @([defaults boolForKey:key]);
-}
-
-- (void)fp_setSwitchValue:(id)value specifier:(PSSpecifier *)specifier {
-    NSString *key = [specifier propertyForKey:@"fpKey"];
-    if (key.length == 0) {
+- (void)fp_openAppPicker {
+    FPAppListController *controller = [[FPAppListController alloc] init];
+    if (controller == nil) {
         return;
     }
-    NSUserDefaults *defaults = fp_defaults();
-    [defaults setBool:[value boolValue] forKey:key];
-    [defaults synchronize];
-    fp_notify(FP_NOTIFY_SETTINGS);
+    UINavigationController *navigationController = self.navigationController;
+    if (navigationController) {
+        [navigationController pushViewController:controller animated:YES];
+    }
 }
-
-#pragma mark 按钮
 
 - (void)fp_sendTestCapsule {
     [fp_defaults() synchronize];
@@ -482,11 +455,30 @@ static NSString *fp_appLinkTitle(NSUInteger count) {
 - (void)fp_showDiagnostics {
     NSUserDefaults *defaults = fp_defaults();
     [defaults synchronize];
+
+    NSString *boot = [defaults stringForKey:@"diagBoot"];
+    NSString *window = [defaults stringForKey:@"diagWindow"];
     NSString *hook = [defaults stringForKey:@"diagHook"];
     NSString *last = [defaults stringForKey:@"diagLast"];
-    NSString *message = [NSString stringWithFormat:@"抓取入口：\n%@\n\n最近一条：\n%@\n\n收不到胶囊时：先确认总开关打开、对应 App 开关打开，再让那个 App 来一条真实消息。",
-                         hook.length > 0 ? hook : @"还没抓到通知",
-                         last.length > 0 ? last : @"—"];
+    NSString *pills = [defaults stringForKey:@"diagPills"];
+
+    NSMutableArray *enabled = [NSMutableArray array];
+    for (NSDictionary *app in fp_appList()) {
+        if (fp_appEnabled(app[@"id"])) {
+            [enabled addObject:app[@"name"]];
+        }
+    }
+
+    NSString *message = [NSString stringWithFormat:
+                         @"插件加载：%@\n窗口：%@\n钩子入口：%@\n最近一条：%@\n当前胶囊：%@\n\n已开启（%lu）：%@\n\n收不到胶囊时按顺序看：① 插件加载不是「—」= dylib 进了 SpringBoard；② 钩子入口有值 = 抓到了通知；③ 已开启里有目标 App。",
+                         boot.length > 0 ? boot : @"—（没加载，先注销一次）",
+                         window.length > 0 ? window : @"—",
+                         hook.length > 0 ? hook : @"—",
+                         last.length > 0 ? last : @"—",
+                         pills.length > 0 ? pills : @"—",
+                         (unsigned long)enabled.count,
+                         enabled.count > 0 ? [enabled componentsJoinedByString:@"、"] : @"无"];
+
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"诊断信息"
                                                                   message:message
                                                            preferredStyle:UIAlertControllerStyleAlert];
