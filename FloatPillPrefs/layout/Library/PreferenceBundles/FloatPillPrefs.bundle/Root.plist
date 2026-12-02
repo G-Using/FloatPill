@@ -2,10 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <!--
- FloatPill 主页内容（0.3.0 起恢复为 plist 驱动，保证任何情况下都能渲染）。
- ⚠️ cell 名必须是 *Cell（PSSwitchCell / PSSliderCell / PSButtonCell / PSGroupCell）。
- ⚠️ defaults 必须等于 tweak 侧 suite 名 com.gusing.floatpill。
- 「选择应用」按钮的文案由 FPRootListController 在运行时改写（带已开启数量）。
+ FloatPill 主页（0.4.0）
+ ⚠️ 本文件是面板能显示的唯一保证：控制器不重写 -specifiers，全靠这里的 items 渲染。
+ ⚠️ cell 必须是 *Cell 字符串（PSGroupCell / PSSwitchCell / PSButtonCell / PSSliderCell）。
+ ⚠️ defaults 必须等于 tweak 侧的 suite 名 com.gusing.floatpill。
+ 按钮的 action 不带冒号，对应控制器里的无参方法。
 -->
 <dict>
 	<key>title</key>
@@ -80,7 +81,7 @@
 			<key>label</key>
 			<string>应用</string>
 			<key>footerText</key>
-			<string>点进去从已安装的 App 里挑，只有打开开关的才会弹胶囊。</string>
+			<string>点进去从已安装的 App 里逐个挑选。只有打开开关的 App 来消息，才会在屏幕边缘冒出胶囊。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -133,6 +134,8 @@
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>其他</string>
+			<key>footerText</key>
+			<string>「发送测试胶囊」不依赖真实通知，用来单独验证胶囊能不能显示。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -162,7 +165,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>设置改完立即生效，不需要注销。长按胶囊可手动关闭，拖动后会自动吸附到最近的屏幕边缘。</string>
+			<string>FloatPill 0.4.0 · 设置改完立即生效。长按胶囊可手动关闭，拖动后会自动吸附到最近的屏幕边缘。</string>
 		</dict>
 	</array>
 </dict>

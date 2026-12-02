@@ -493,6 +493,26 @@ static UIImage *FPIconForBundle(NSString *bundleID) {
     [self addNotificationForBundle:bundleID icon:nil title:@"测试消息" action:nil force:YES];
 }
 
+// 自检胶囊：SpringBoard 加载完插件主动弹一个，8 秒后自己消失。
+// 作用是把「插件到底有没有被注入」变成肉眼可见的事实 —— 不用再靠面板猜。
+- (void)showBootPill {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showBootPill];
+        });
+        return;
+    }
+    if (!FPBool(@"bootToast", YES)) {
+        return;
+    }
+    BOOL hasEntry = FPNotificationEntryExists();
+    NSString *title = hasEntry
+        ? [NSString stringWithFormat:@"就绪 v%@", FP_VERSION]
+        : [NSString stringWithFormat:@"v%@ 入口缺失", FP_VERSION];
+    // 借用「设置」的图标，一眼能认出是插件弹的
+    [self addNotificationForBundle:@"com.apple.Preferences" icon:nil title:title action:nil force:YES];
+}
+
 #pragma mark 交互
 
 - (void)_handleTapOnPill:(FPPillView *)pill {

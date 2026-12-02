@@ -1,0 +1,6 @@
+#!/bin/sh
+# FloatPill 安装后自动注销一次：很多人装完不 respring，dylib 还是旧的，
+# 表现为「装了完全没效果」。这里直接替用户做掉。
+export PATH=/var/jb/usr/bin:/var/jb/bin:/usr/bin:/bin:$PATH
+killall -9 SpringBoard 2>/dev/null || true
+exit 0

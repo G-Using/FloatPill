@@ -3,7 +3,7 @@
 #import <Foundation/Foundation.h>
 
 #define FP_DOMAIN @"com.gusing.floatpill"
-#define FP_VERSION @"0.3.0"
+#define FP_VERSION @"0.4.0"
 
 // 面板改设置后广播（Darwin notify）
 #define FP_NOTIFY_SETTINGS "com.gusing.floatpill/settings"
@@ -27,6 +27,11 @@ BOOL FPHandleNotificationRequest(id request);
 // 启动：注册跨进程通知 + 预热窗口（内部全部异步，不阻塞 dyld）
 void FPSetupCore(void);
 
+// 通知横幅入口是否存在（决定钩哪个方法、决定自检胶囊说什么）
+BOOL FPNotificationEntryExists(void);
+// 返回当前拿到的入口方法名，没有就返回 nil
+NSString *FPNotificationEntryName(void);
+
 #pragma mark - 通知动作执行（系统私有）
 
 @protocol FPActionRunner <NSObject>
@@ -49,6 +54,8 @@ void FPSetupCore(void);
 - (void)applySettings;
 - (void)clearAll;
 - (void)showTestPill;
+// 自检胶囊：respring 后主动弹一个，用来确认 dylib 到底进了 SpringBoard 没有
+- (void)showBootPill;
 @end
 
 #pragma mark - 私有 API 声明

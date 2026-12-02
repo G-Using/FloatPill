@@ -91,11 +91,57 @@ static NSString *FPSafeString(id object, NSString *key) {
     return nil;
 }
 
+// 探针：iOS 各版本的通知横幅入口不止一个，逐个试，命中的那个决定 %init 哪个 %group
+NSString *FPNotificationEntryName(void) {
+    Class destination = NSClassFromString(@"SBNotificationBannerDestination");
+    if (destination) {
+        if ([destination instancesRespondToSelector:NSSelectorFromString(@"postNotificationRequest:")]) {
+            return @"SBNotificationBannerDestination.postNotificationRequest:";
+        }
+        if ([destination instancesRespondToSelector:NSSelectorFromString(@"_presentBannerForNotificationRequest:")]) {
+            return @"SBNotificationBannerDestination._presentBannerForNotificationRequest:";
+        }
+    }
+    Class dispatcher = NSClassFromString(@"NCNotificationDispatcher");
+    if (dispatcher && [dispatcher instancesRespondToSelector:NSSelectorFromString(@"_queueNotificationRequest:")]) {
+        return @"NCNotificationDispatcher._queueNotificationRequest:";
+    }
+    return nil;
+}
+
+BOOL FPNotificationEntryExists(void) {
+    return FPNotificationEntryName() != nil;
+}
+
+// 去重：两个入口同时命中时，同一条通知只做一个胶囊
+static NSString *sFPLastNotificationID = nil;
+static NSTimeInterval sFPLastNotificationAt = 0;
+
+static BOOL FPDuplicateNotification(id request) {
+    NSString *identifier = FPSafeString(request, @"notificationIdentifier");
+    if (identifier.length == 0) {
+        identifier = FPSafeString(request, @"requestIdentifier");
+    }
+    if (identifier.length == 0) {
+        return NO;
+    }
+    NSTimeInterval now = CFAbsoluteTimeGetCurrent();
+    if ([identifier isEqualToString:sFPLastNotificationID] && (now - sFPLastNotificationAt) < 2.0) {
+        return YES;
+    }
+    sFPLastNotificationID = [identifier copy];
+    sFPLastNotificationAt = now;
+    return NO;
+}
+
 BOOL FPHandleNotificationRequest(id request) {
     if (!request) {
         return NO;
     }
     if (!FPBool(@"enabled", YES)) {
+        return NO;
+    }
+    if (FPDuplicateNotification(request)) {
         return NO;
     }
 
@@ -124,7 +170,7 @@ BOOL FPHandleNotificationRequest(id request) {
         }
     }
     FPWriteDiag(@"diagLast", diagLast);
-    FPWriteDiag(@"diagHook", @"SBNotificationBannerDestination.postNotificationRequest:");
+    FPWriteDiag(@"diagHook", FPNotificationEntryName() ?: @"unknown");
 
     [[FPPillManager shared] addNotificationForBundle:bundleID icon:icon title:title action:action];
 
@@ -166,12 +212,12 @@ static void FPClearCallback(CFNotificationCenterRef center,
 
 void FPSetupCore(void) {
     // 启动标记：面板「诊断信息」靠它判断 dylib 到底有没有进 SpringBoard
-    Class destination = NSClassFromString(@"SBNotificationBannerDestination");
-    BOOL hasEntry = destination && [destination instancesRespondToSelector:NSSelectorFromString(@"postNotificationRequest:")];
+    NSString *entry = FPNotificationEntryName();
+    FPWriteDiag(@"diagEntry", entry ?: @"none");
     FPWriteDiag(@"diagBoot", [NSString stringWithFormat:@"v%@ · iOS %@ · 入口=%@",
                               FP_VERSION,
                               [[UIDevice currentDevice] systemVersion],
-                              hasEntry ? @"YES" : @"NO"]);
+                              entry ? @"有" : @"无"]);
 
     CFNotificationCenterRef center = CFNotificationCenterGetDarwinNotifyCenter();
     CFNotificationCenterAddObserver(center, NULL, FPSettingsChangedCallback,
@@ -185,8 +231,10 @@ void FPSetupCore(void) {
                                     CFNotificationSuspensionBehaviorDeliverImmediately);
 
     // 不能在 dyld 里干活：等 SpringBoard 稳定后再建窗口
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         [[FPPillManager shared] warmUp];
+        // 自检胶囊：respring 后没看到它，就说明 dylib 根本没进 SpringBoard
+        [[FPPillManager shared] showBootPill];
     });
 }
