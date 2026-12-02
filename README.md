@@ -16,14 +16,14 @@
 | 拖动吸附 | 上下拖动改位置，松手吸附到最近的左/右边缘，位置持久化 |
 | 长按关闭 | 长按 0.55s 收起该胶囊 |
 | 自动消失 | 0–30 秒可调，0 表示一直留着 |
-| 按 App 开关 | 面板里列出所有已安装的第三方 App，逐個开关，默认只开微信 + QQ |
+| 按 App 开关 | 主页只放一个「选择应用」入口，点进去从**已安装的 App 列表**（带图标、已开启的排前面）逐个开关，默认只开微信 + QQ |
 | 保留系统横幅 | 想只留胶囊就把「保留系统横幅」关掉 |
 
 ## 安装
 
 ```bash
 # 把 CI 产出的 deb 传到手机后
-dpkg -i com.gusing.floatpill_0.1.0_iphoneos-arm64.deb
+dpkg -i com.gusing.floatpill_0.2.0_iphoneos-arm64.deb
 # 或者直接用 Sileo / Filza 点开安装，装完自己注销一次
 ```
 
@@ -34,8 +34,8 @@ dpkg -i com.gusing.floatpill_0.1.0_iphoneos-arm64.deb
 设置 → 悬浮胶囊：
 
 - **通用**：启用 / 保留系统横幅 / 显示未读数字 / 点击直达会话
+- **应用**：点「选择应用（已开启 N 个）」进入分页，从已安装 App 里挑选；只有开着的才会弹胶囊
 - **外观**：贴在屏幕左侧、自动消失秒数
-- **应用**：列出已安装 App，逐个开关
 - **其他**：发送测试胶囊（不依赖真实通知，先验证胶囊长什么样）、清除全部胶囊、查看诊断信息
 
 ## 收不到胶囊怎么查
@@ -63,7 +63,7 @@ FloatPill/
 ├── FPCompat.h                   # 公共声明 + 私有 API 声明
 ├── FloatPill.plist              # 注入范围（仅 SpringBoard）
 ├── FloatPillPrefs/              # 设置面板
-│   ├── FPRootListController.m   # 动态生成 App 开关列表
+│   ├── FPRootListController.m   # 主页 + 应用选择分页（运行时枚举已安装 App）
 │   └── layout/                  # 入口 plist + bundle 资源
 └── .github/workflows/build.yml  # macos-15 + theos + iPhoneOS14.5.sdk 出 deb
 ```

@@ -1,10 +1,11 @@
 Package: com.gusing.floatpill
 Name: FloatPill
-Version: 0.1.0
+Version: 0.2.0
 Architecture: iphoneos-arm64
 Depends: firmware (>= 14.0), mobilesubstrate, preferenceloader
 Maintainer: G-Using
 Author: G-Using
 Section: Tweaks
 Description: 来消息时在屏幕边缘弹出一个胶囊（App 图标 + 未读数），点击直达对应聊天窗口。
- 胶囊会自动吸附到左右边缘，可拖动、可长按关闭，支持按 App 单独开关。
+ 胶囊会自动吸附到左右边缘，可拖动、可长按关闭；面板里从已安装 App 列表中逐个开关，
+ 只有打开开关的 App 才会弹胶囊。

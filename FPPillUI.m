@@ -342,6 +342,8 @@ static UIImage *FPIconForBundle(NSString *bundleID) {
         });
         return;
     }
+    // 面板刚改完就发 Darwin 通知，先落盘再读，避免读到自己进程里的旧缓存
+    [FPDefaults() synchronize];
     _edgeRight = !FPBool(@"edgeLeft", NO);
 
     if (!FPBool(@"enabled", YES)) {
