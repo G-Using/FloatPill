@@ -35,7 +35,13 @@ jobs:
       - name: Show package info
         run: |
           ls -l packages/
-          for f in packages/*.deb; do dpkg-deb -I "$f"; done
+          for f in packages/*.deb; do
+            if command -v dpkg-deb >/dev/null 2>&1; then
+              dpkg-deb -I "$f"
+            else
+              ar t "$f"
+            fi
+          done
 
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4

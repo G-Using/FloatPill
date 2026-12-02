@@ -57,6 +57,10 @@ static void FPWriteDiagnostic(NSString *key, NSString *value) {
         return;
     }
     NSUserDefaults *defaults = FPDefaults();
+    NSString *existing = [defaults stringForKey:key];
+    if ([existing isEqualToString:value]) {
+        return;   // 内容没变就不落盘，避免每条通知都同步写磁盘
+    }
     [defaults setObject:value forKey:key];
     [defaults synchronize];
 }

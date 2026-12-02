@@ -275,7 +275,7 @@ static UIImage *FPIconForBundle(NSString *bundleID) {
     _counts = [NSMutableDictionary dictionary];
     _timers = [NSMutableDictionary dictionary];
     _edgeRight = !FPBool(@"edgeLeft", NO);
-    _baseY = -1.0;
+    _baseY = FPDouble(@"pillY", -1.0);
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(_orientationChanged:)
                                                  name:UIDeviceOrientationDidChangeNotification
@@ -464,6 +464,12 @@ static UIImage *FPIconForBundle(NSString *bundleID) {
         [self _animateOutPill:pill];
     }
     [_pills removeAllObjects];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.24 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (self->_pills.count == 0 && self->_window) {
+            self->_window.hidden = YES;
+        }
+    });
 }
 
 - (void)showTestPill {
