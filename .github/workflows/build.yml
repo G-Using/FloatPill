@@ -1,0 +1,45 @@
+name: Build DEB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      THEOS: /opt/theos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install theos
+        run: |
+          brew install ldid xz 2>/dev/null || true
+          sudo mkdir -p /opt/theos
+          sudo chown $(whoami) /opt/theos
+          git clone --recursive --depth 1 https://github.com/theos/theos.git /opt/theos
+          # 新 Xcode SDK 不再附带 Preferences.framework 的 tbd，必须用 theos 官方 14.5 SDK
+          rm -rf /opt/theos/sdks
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /opt/theos/sdks
+          cd /opt/theos/sdks && git sparse-checkout set iPhoneOS14.5.sdk
+
+      - name: Build package (rootless)
+        run: |
+          export PATH="$THEOS/bin:$PATH"
+          export THEOS="$THEOS"
+          make clean 2>/dev/null || true
+          chmod +x layout/DEBIAN/postinst 2>/dev/null || true
+          make package FINALPACKAGE=1
+
+      - name: Show package info
+        run: |
+          ls -l packages/
+          for f in packages/*.deb; do dpkg-deb -I "$f"; done
+
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FloatPill-deb
+          path: packages/*.deb
+          if-no-files-found: error

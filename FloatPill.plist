@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  FloatPill 的注入范围。
+
+  ⚠️ 本插件只注入 SpringBoard —— 唯一原因：只有 SpringBoard 进程的窗口能盖在所有 App 之上。
+     默认红线是「不注入 SpringBoard」，这里是有意为之：代码全部异步 + 全量 @try 保护，
+     任何异常只会导致胶囊不出现，不会卡住主线程。
+  ⚠️ 绝不追加其他 App、绝不用 Mode: AnyApplication。
+-->
+<dict>
+	<key>Filter</key>
+	<dict>
+		<key>Bundles</key>
+		<array>
+			<string>com.apple.springboard</string>
+		</array>
+	</dict>
+</dict>
+</plist>
