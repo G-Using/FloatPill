@@ -480,7 +480,21 @@ static NSArray *fp_resolveApps(NSArray *raw) {
     self.title = @"悬浮胶囊";
 }
 
-// 完全由 Root.plist 渲染，这里一个查询都不做
+// 内容全部由 Root.plist 渲染（父类自动加载），这里只做一件事：
+// 万一 plist 没装进来，给一行说明，绝不留白屏。
+- (NSArray *)specifiers {
+    NSArray *base = nil;
+    @try {
+        base = [super specifiers];
+    } @catch (NSException *exception) {
+        base = nil;
+    }
+    if (base.count > 0) {
+        return base;
+    }
+    PSSpecifier *notice = fp_group(@"面板资源缺失（Root.plist 没装进来）。用 Sileo 重新安装一次 deb 即可。");
+    return notice ? @[notice] : @[];
+}
 
 - (void)fp_openAppPicker {
     FPAppListController *controller = [[FPAppListController alloc] init];
